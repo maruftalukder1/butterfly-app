@@ -11,6 +11,7 @@ import {
   Globe,
   Headphones,
   Layers,
+  Loader2,
   Mic,
   PenLine,
   Sparkles,
@@ -19,9 +20,10 @@ import { AuroraOrb } from "../components/AuroraOrb";
 import { ButterflyLogo } from "../components/ButterflyLogo";
 import { ButterflyMascot } from "../components/ButterflyMascot";
 import {
+  AuthUser,
   continueAsGuestDemo,
-  loginDemo,
-  signUpDemo,
+  loginWithEmail,
+  signUpWithEmail,
 } from "../services/auth";
 import {
   DailyGoalMinutes,
@@ -34,6 +36,8 @@ import {
 interface OnboardingFlowProps {
   initialPreferences: UserPreferences;
   editOnlyMode?: boolean;
+  onAuthActive?: () => void;
+  onLoginSuccess?: (user: AuthUser) => void;
   onComplete: (prefs: UserPreferences) => void;
   onCancelEdit?: () => void;
 }
@@ -83,6 +87,8 @@ const INTRO_SLIDES = [
 export function OnboardingFlow({
   initialPreferences,
   editOnlyMode = false,
+  onAuthActive,
+  onLoginSuccess,
   onComplete,
   onCancelEdit,
 }: OnboardingFlowProps) {
@@ -90,7 +96,7 @@ export function OnboardingFlow({
   const [step, setStep] = useState<number>(editOnlyMode ? 5 : 0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Auth form state (UI only)
+  // Auth form state
   const [authMode, setAuthMode] = useState<"signup" | "login">("signup");
   const [authName, setAuthName] = useState(
     editOnlyMode && !initialPreferences.isGuest ? initialPreferences.name : ""
@@ -101,6 +107,7 @@ export function OnboardingFlow({
   const [authPassword, setAuthPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
   const [isGuest, setIsGuest] = useState(
     editOnlyMode ? initialPreferences.isGuest : true
   );
@@ -140,27 +147,53 @@ export function OnboardingFlow({
 
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (authLoading) return;
     setAuthError(null);
     if (!authEmail.trim() || !authPassword.trim()) {
       setAuthError("Please enter an email and password, or continue as guest.");
       return;
     }
 
-    const user =
-      authMode === "signup"
-        ? await signUpDemo({
-            name: authName,
-            email: authEmail,
-            password: authPassword,
-          })
-        : await loginDemo({ email: authEmail, password: authPassword });
-
-    setIsGuest(false);
-    setNameInput(user.name);
-    setStep(5);
+    setAuthLoading(true);
+    try {
+      if (authMode === "signup") {
+        onAuthActive?.();
+        const user = await signUpWithEmail({
+          name: authName,
+          email: authEmail,
+          password: authPassword,
+        });
+        setIsGuest(false);
+        setAuthEmail(user.email);
+        setNameInput(user.name);
+        setStep(5);
+      } else {
+        const user = await loginWithEmail({
+          email: authEmail,
+          password: authPassword,
+        });
+        setIsGuest(false);
+        setAuthEmail(user.email);
+        setNameInput(user.name);
+        if (onLoginSuccess) {
+          onLoginSuccess(user);
+        } else {
+          setStep(5);
+        }
+      }
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : "Authentication failed. Please try again."
+      );
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const handleGuestContinue = () => {
+    if (authLoading) return;
     continueAsGuestDemo();
     setIsGuest(true);
     const typedAuthName = authName.trim();
@@ -405,7 +438,7 @@ export function OnboardingFlow({
             </motion.div>
           )}
 
-          {/* STEP 4: SIGN UP / LOGIN (UI ONLY) */}
+          {/* STEP 4: SIGN UP / LOGIN */}
           {step === 4 && (
             <motion.div
               key="step-auth"
@@ -417,7 +450,7 @@ export function OnboardingFlow({
             >
               <div className="text-center">
                 <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#EFEAFF] text-[#5B3FD9] text-[12px] font-semibold">
-                  Demo sign-up — no account is created yet
+                  Sign up or log in with your email
                 </span>
                 <h2 className="text-[23px] font-extrabold text-[#18182B] mt-3">
                   {authMode === "signup"
@@ -433,11 +466,12 @@ export function OnboardingFlow({
               <div className="grid grid-cols-2 p-1 rounded-2xl bg-white/80 ring-1 ring-[#EAE6FB]">
                 <button
                   type="button"
+                  disabled={authLoading}
                   onClick={() => {
                     setAuthMode("signup");
                     setAuthError(null);
                   }}
-                  className={`min-h-[44px] rounded-xl text-[14px] font-bold transition-all cursor-pointer ${
+                  className={`min-h-[44px] rounded-xl text-[14px] font-bold transition-all cursor-pointer disabled:opacity-60 ${
                     authMode === "signup"
                       ? "aurora-btn-primary text-white"
                       : "text-[#63627E] hover:text-[#18182B]"
@@ -447,11 +481,12 @@ export function OnboardingFlow({
                 </button>
                 <button
                   type="button"
+                  disabled={authLoading}
                   onClick={() => {
                     setAuthMode("login");
                     setAuthError(null);
                   }}
-                  className={`min-h-[44px] rounded-xl text-[14px] font-bold transition-all cursor-pointer ${
+                  className={`min-h-[44px] rounded-xl text-[14px] font-bold transition-all cursor-pointer disabled:opacity-60 ${
                     authMode === "login"
                       ? "aurora-btn-primary text-white"
                       : "text-[#63627E] hover:text-[#18182B]"
@@ -473,9 +508,10 @@ export function OnboardingFlow({
                     <input
                       type="text"
                       value={authName}
+                      disabled={authLoading}
                       onChange={(e) => setAuthName(e.target.value)}
                       placeholder="e.g. Kane Williamson"
-                      className="w-full min-h-[46px] rounded-2xl bg-[#F7F6FC] px-4 text-[14px] text-[#18182B] placeholder:text-[#9897B2] ring-1 ring-[#EAE6FA] focus:outline-none focus:ring-2 focus:ring-[#7C5CFF]"
+                      className="w-full min-h-[46px] rounded-2xl bg-[#F7F6FC] px-4 text-[14px] text-[#18182B] placeholder:text-[#9897B2] ring-1 ring-[#EAE6FA] focus:outline-none focus:ring-2 focus:ring-[#7C5CFF] disabled:opacity-60"
                     />
                   </div>
                 )}
@@ -487,9 +523,10 @@ export function OnboardingFlow({
                   <input
                     type="email"
                     value={authEmail}
+                    disabled={authLoading}
                     onChange={(e) => setAuthEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full min-h-[46px] rounded-2xl bg-[#F7F6FC] px-4 text-[14px] text-[#18182B] placeholder:text-[#9897B2] ring-1 ring-[#EAE6FA] focus:outline-none focus:ring-2 focus:ring-[#7C5CFF]"
+                    className="w-full min-h-[46px] rounded-2xl bg-[#F7F6FC] px-4 text-[14px] text-[#18182B] placeholder:text-[#9897B2] ring-1 ring-[#EAE6FA] focus:outline-none focus:ring-2 focus:ring-[#7C5CFF] disabled:opacity-60"
                   />
                 </div>
 
@@ -501,9 +538,14 @@ export function OnboardingFlow({
                     <input
                       type={showPassword ? "text" : "password"}
                       value={authPassword}
+                      disabled={authLoading}
                       onChange={(e) => setAuthPassword(e.target.value)}
-                      placeholder="Enter a demo password"
-                      className="w-full min-h-[46px] rounded-2xl bg-[#F7F6FC] pl-4 pr-12 text-[14px] text-[#18182B] placeholder:text-[#9897B2] ring-1 ring-[#EAE6FA] focus:outline-none focus:ring-2 focus:ring-[#7C5CFF]"
+                      placeholder={
+                        authMode === "signup"
+                          ? "Create a password (min 6 characters)"
+                          : "Enter your password"
+                      }
+                      className="w-full min-h-[46px] rounded-2xl bg-[#F7F6FC] pl-4 pr-12 text-[14px] text-[#18182B] placeholder:text-[#9897B2] ring-1 ring-[#EAE6FA] focus:outline-none focus:ring-2 focus:ring-[#7C5CFF] disabled:opacity-60"
                     />
                     <button
                       type="button"
@@ -521,23 +563,37 @@ export function OnboardingFlow({
                 </div>
 
                 {authError && (
-                  <p className="text-[13px] font-medium text-[#DC2626]">
+                  <p
+                    role="alert"
+                    className="text-[13px] font-medium text-[#DC2626] bg-[#FFF5F5] rounded-xl px-3 py-2 ring-1 ring-[#FECACA]"
+                  >
                     {authError}
                   </p>
                 )}
 
                 <button
                   type="submit"
-                  className="w-full min-h-[48px] rounded-2xl aurora-btn-primary text-white font-bold text-[14.5px] active:scale-[0.98] transition-all cursor-pointer mt-1"
+                  disabled={authLoading}
+                  className="w-full min-h-[48px] rounded-2xl aurora-btn-primary text-white font-bold text-[14.5px] flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer mt-1 disabled:opacity-70"
                 >
-                  {authMode === "signup" ? "Create Demo Account" : "Demo Login"}
+                  {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>
+                    {authLoading
+                      ? authMode === "signup"
+                        ? "Creating account..."
+                        : "Logging in..."
+                      : authMode === "signup"
+                        ? "Create Account"
+                        : "Log In"}
+                  </span>
                 </button>
               </form>
 
               <button
                 type="button"
+                disabled={authLoading}
                 onClick={handleGuestContinue}
-                className="w-full min-h-[48px] rounded-2xl bg-white/90 text-[#18182B] font-bold text-[14.5px] ring-1 ring-[#E4DFFA] hover:bg-[#F5F2FF] active:scale-[0.98] transition-all cursor-pointer"
+                className="w-full min-h-[48px] rounded-2xl bg-white/90 text-[#18182B] font-bold text-[14.5px] ring-1 ring-[#E4DFFA] hover:bg-[#F5F2FF] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
               >
                 Continue as Guest
               </button>

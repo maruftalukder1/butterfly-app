@@ -28,6 +28,7 @@ import {
 
 interface ProfileScreenProps {
   preferences: UserPreferences;
+  signedInEmail?: string | null;
   stats: ProgressStats;
   credits: number;
   onUpdatePreferences: (patch: Partial<UserPreferences>) => void;
@@ -36,6 +37,7 @@ interface ProfileScreenProps {
   onOpenTutor: () => void;
   onOpenCourses: () => void;
   onOpenPremium: () => void;
+  onLogOut: () => Promise<void> | void;
   onResetOnboarding: () => void;
 }
 
@@ -89,6 +91,7 @@ async function readAvatarAsDataUrl(file: File): Promise<string> {
 
 export function ProfileScreen({
   preferences,
+  signedInEmail,
   stats,
   credits,
   onUpdatePreferences,
@@ -97,6 +100,7 @@ export function ProfileScreen({
   onOpenTutor,
   onOpenCourses,
   onOpenPremium,
+  onLogOut,
   onResetOnboarding,
 }: ProfileScreenProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -104,6 +108,10 @@ export function ProfileScreen({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(preferences.name);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const resolvedEmail = (signedInEmail || preferences.email || "").trim();
+  const isSignedIn = !preferences.isGuest && resolvedEmail.length > 0;
 
   useEffect(() => {
     scrollRef.current?.scrollTo(0, 0);
@@ -285,10 +293,8 @@ export function ProfileScreen({
                 <p className="text-[13px] font-medium text-[#6E6D89] mt-0.5">
                   {`${preferences.level} · Learning ${preferences.targetLanguage}`}
                 </p>
-                <p className="text-[12px] text-[#7C5CFF] font-semibold mt-1">
-                  {preferences.isGuest
-                    ? "Guest Learner"
-                    : preferences.email || "Demo Profile"}
+                <p className="text-[12px] text-[#7C5CFF] font-semibold mt-1 truncate">
+                  {isSignedIn ? resolvedEmail : "Guest mode"}
                 </p>
               </div>
             </div>
@@ -580,8 +586,12 @@ export function ProfileScreen({
             </div>
           </section>
 
-          {/* Reset Onboarding & Log Out */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Reset Onboarding & (if signed in) Log Out */}
+          <div
+            className={`grid grid-cols-1 ${
+              isSignedIn ? "sm:grid-cols-2" : ""
+            } gap-3`}
+          >
             <button
               type="button"
               onClick={onResetOnboarding}
@@ -591,14 +601,24 @@ export function ProfileScreen({
               <span>Reset Onboarding</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onResetOnboarding}
-              className="min-h-[48px] rounded-[22px] bg-white/95 text-[#DC2626] font-bold text-[14px] ring-1 ring-[#FECACA] hover:bg-[#FFF5F5] flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Log Out</span>
-            </button>
+            {isSignedIn && (
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={async () => {
+                  setLoggingOut(true);
+                  try {
+                    await onLogOut();
+                  } finally {
+                    setLoggingOut(false);
+                  }
+                }}
+                className="min-h-[48px] rounded-[22px] bg-white/95 text-[#DC2626] font-bold text-[14px] ring-1 ring-[#FECACA] hover:bg-[#FFF5F5] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{loggingOut ? "Logging out..." : "Log out"}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

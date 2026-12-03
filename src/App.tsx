@@ -2,6 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CompletionCelebrationModal } from "./components/CompletionCelebrationModal";
+import {
+  ButterflyLogo,
+  FlappingButterflyLoader,
+} from "./components/ButterflyLogo";
 import { ChatScreen } from "./screens/ChatScreen";
 import { HomeScreen } from "./screens/HomeScreen";
 import { OnboardingFlow } from "./screens/OnboardingFlow";
@@ -9,7 +13,13 @@ import { PracticeExerciseScreen } from "./screens/PracticeExerciseScreen";
 import { PremiumScreen } from "./screens/PremiumScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { TutorHomeScreen } from "./screens/TutorHomeScreen";
+import {
+  AuthUser,
+  extractNameFromSupabaseUser,
+  signOutUser,
+} from "./services/auth";
 import { isDemoMode, sendMessage } from "./services/modelApi";
+import { supabase } from "./services/supabase";
 import {
   ChatMessage,
   DEFAULT_PREFERENCES,
@@ -39,6 +49,17 @@ const DEMO_RETRY_VARIATIONS = [
 function loadInitialOnboardingDone(): boolean {
   try {
     return window.localStorage.getItem(STORAGE_KEYS.onboardingDone) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function hasSavedLocalName(): boolean {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.preferences);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    return typeof parsed.name === "string" && parsed.name.trim().length > 0;
   } catch {
     return false;
   }
@@ -154,6 +175,11 @@ export default function App() {
   const [onboardingSessionId, setOnboardingSessionId] = useState(0);
   const [openCoursesOnHome, setOpenCoursesOnHome] = useState(false);
 
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const hadLocalNameAtBootRef = useRef<boolean>(hasSavedLocalName());
+  const signUpInOnboardingRef = useRef<boolean>(false);
+
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [isSending, setIsSending] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -166,8 +192,84 @@ export default function App() {
 
   const retryCountRef = useRef(0);
 
+  // Supabase Auth Session Persistence & Auth State Subscription
+  useEffect(() => {
+    let active = true;
+
+    const applySignedInSession = (supaUser: {
+      id: string;
+      email?: string;
+      user_metadata?: Record<string, unknown>;
+    }) => {
+      const nextUser: AuthUser = {
+        id: supaUser.id,
+        name: extractNameFromSupabaseUser(supaUser),
+        email: supaUser.email || "",
+        isGuest: false,
+      };
+      setAuthUser(nextUser);
+
+      setPreferences((prev) => ({
+        ...prev,
+        email: nextUser.email,
+        isGuest: false,
+        name:
+          hadLocalNameAtBootRef.current || signUpInOnboardingRef.current
+            ? prev.name
+            : nextUser.name,
+      }));
+
+      if (!signUpInOnboardingRef.current) {
+        setOnboardingDone(true);
+        try {
+          window.localStorage.setItem(STORAGE_KEYS.onboardingDone, "true");
+        } catch {
+          // ignore storage errors
+        }
+        setScreen((prevScreen) =>
+          prevScreen === "onboarding" ? "home" : prevScreen
+        );
+      }
+    };
+
+    const initSession = async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (!active) return;
+        if (data.session?.user) {
+          applySignedInSession(data.session.user);
+        }
+      } catch {
+        // Ignore network/session errors and fall back to local state
+      } finally {
+        if (active) {
+          setAuthChecking(false);
+        }
+      }
+    };
+
+    void initSession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (session?.user) {
+        applySignedInSession(session.user);
+      } else if (event === "SIGNED_OUT") {
+        setAuthUser(null);
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
   // Persist preferences & stats cleanly
   useEffect(() => {
+    if (authChecking) return;
     try {
       window.localStorage.setItem(
         STORAGE_KEYS.preferences,
@@ -176,7 +278,7 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-  }, [preferences]);
+  }, [preferences, authChecking]);
 
   useEffect(() => {
     try {
@@ -194,15 +296,44 @@ export default function App() {
     }
   }, [credits]);
 
-  const handleCompleteOnboarding = useCallback((nextPrefs: UserPreferences) => {
-    setPreferences(nextPrefs);
-    setStats((prev) => ({
+  const handleCompleteOnboarding = useCallback(
+    (nextPrefs: UserPreferences) => {
+      signUpInOnboardingRef.current = false;
+      hadLocalNameAtBootRef.current = true;
+      setPreferences(nextPrefs);
+      setStats((prev) => ({
+        ...prev,
+        dailyMinutesDone: Math.min(
+          prev.dailyMinutesDone,
+          nextPrefs.dailyGoalMinutes
+        ),
+      }));
+      if (!nextPrefs.isGuest && authUser) {
+        void supabase.auth
+          .updateUser({ data: { name: nextPrefs.name } })
+          .catch(() => {});
+      }
+      setOnboardingDone(true);
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.onboardingDone, "true");
+      } catch {
+        // ignore storage errors
+      }
+      setScreen("home");
+    },
+    [authUser]
+  );
+
+  const handleLoginSuccess = useCallback((user: AuthUser) => {
+    signUpInOnboardingRef.current = false;
+    setAuthUser(user);
+    setPreferences((prev) => ({
       ...prev,
-      dailyMinutesDone: Math.min(
-        prev.dailyMinutesDone,
-        nextPrefs.dailyGoalMinutes
-      ),
+      isGuest: false,
+      email: user.email,
+      name: hadLocalNameAtBootRef.current ? prev.name : user.name,
     }));
+    hadLocalNameAtBootRef.current = true;
     setOnboardingDone(true);
     try {
       window.localStorage.setItem(STORAGE_KEYS.onboardingDone, "true");
@@ -241,7 +372,36 @@ export default function App() {
     []
   );
 
+  const handleLogOut = useCallback(async () => {
+    signUpInOnboardingRef.current = false;
+    try {
+      await signOutUser();
+    } catch {
+      // Clear local session state even if network fails
+    }
+    setAuthUser(null);
+    setPreferences((prev) => ({
+      ...prev,
+      isGuest: true,
+      email: "",
+    }));
+    try {
+      window.localStorage.removeItem(STORAGE_KEYS.onboardingDone);
+    } catch {
+      // ignore storage errors
+    }
+    setOnboardingSessionId((prev) => prev + 1);
+    setOnboardingDone(false);
+    setScreen("onboarding");
+  }, []);
+
   const handleResetOnboarding = useCallback(() => {
+    signUpInOnboardingRef.current = false;
+    hadLocalNameAtBootRef.current = false;
+    if (authUser) {
+      void signOutUser().catch(() => {});
+      setAuthUser(null);
+    }
     try {
       window.localStorage.removeItem(STORAGE_KEYS.onboardingDone);
       window.localStorage.removeItem(STORAGE_KEYS.preferences);
@@ -266,7 +426,7 @@ export default function App() {
     setOnboardingSessionId((prev) => prev + 1);
     setOnboardingDone(false);
     setScreen("onboarding");
-  }, []);
+  }, [authUser]);
 
   const handleCompleteSession = useCallback(
     (label: string, skill?: SkillInterest, courseId?: string) => {
@@ -501,6 +661,17 @@ export default function App() {
 
       {/* Responsive Centered App Shell (Phone -> Tablet -> Wide Desktop) */}
       <main className="relative w-full max-w-[420px] sm:max-w-[560px] md:max-w-[680px] lg:max-w-[780px] h-[100dvh] sm:h-[min(860px,92dvh)] aurora-phone-shell sm:rounded-[36px] overflow-hidden flex flex-col">
+        {authChecking ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-4">
+            <div className="w-20 h-20 rounded-[28px] bg-white/95 shadow-[0_18px_45px_-12px_rgba(124,92,255,0.26)] flex items-center justify-center ring-1 ring-white">
+              <ButterflyLogo size="lg" />
+            </div>
+            <div className="flex items-center gap-2 text-[#7C5CFF] font-semibold text-[14px]">
+              <FlappingButterflyLoader />
+              <span>Opening Butterfly...</span>
+            </div>
+          </div>
+        ) : (
         <AnimatePresence mode="wait" initial={false}>
           {activeScreen === "onboarding" && (
             <motion.div
@@ -514,6 +685,10 @@ export default function App() {
               <OnboardingFlow
                 key={`onboarding-${onboardingSessionId}`}
                 initialPreferences={preferences}
+                onAuthActive={() => {
+                  signUpInOnboardingRef.current = true;
+                }}
+                onLoginSuccess={handleLoginSuccess}
                 onComplete={handleCompleteOnboarding}
               />
             </motion.div>
@@ -644,6 +819,7 @@ export default function App() {
             >
               <ProfileScreen
                 preferences={preferences}
+                signedInEmail={authUser?.email || null}
                 stats={stats}
                 credits={credits}
                 onUpdatePreferences={handleUpdatePreferences}
@@ -655,6 +831,7 @@ export default function App() {
                   setScreen("home");
                 }}
                 onOpenPremium={() => openPremiumFrom("profile")}
+                onLogOut={handleLogOut}
                 onResetOnboarding={handleResetOnboarding}
               />
             </motion.div>
@@ -676,6 +853,7 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
+        )}
 
         {/* Completion Celebration Modal with Flying Butterflies */}
         <CompletionCelebrationModal
