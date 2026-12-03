@@ -37,7 +37,7 @@ interface OnboardingFlowProps {
   initialPreferences: UserPreferences;
   editOnlyMode?: boolean;
   onAuthActive?: () => void;
-  onLoginSuccess?: (user: AuthUser) => void;
+  onLoginSuccess?: (user: AuthUser) => Promise<void> | void;
   onComplete: (prefs: UserPreferences) => void;
   onCancelEdit?: () => void;
 }
@@ -176,7 +176,7 @@ export function OnboardingFlow({
         setAuthEmail(user.email);
         setNameInput(user.name);
         if (onLoginSuccess) {
-          onLoginSuccess(user);
+          await onLoginSuccess(user);
         } else {
           setStep(5);
         }

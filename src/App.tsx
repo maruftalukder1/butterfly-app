@@ -18,6 +18,7 @@ import {
   extractNameFromSupabaseUser,
   signOutUser,
 } from "./services/auth";
+import { loadCloudProfile, saveCloudProfile } from "./services/cloudSync";
 import { isDemoMode, sendMessage } from "./services/modelApi";
 import { supabase } from "./services/supabase";
 import {
@@ -139,6 +140,56 @@ function loadInitialStats(): ProgressStats {
   };
 }
 
+function cloneDefaultPreferences(): UserPreferences {
+  return {
+    ...DEFAULT_PREFERENCES,
+    interests: [...DEFAULT_PREFERENCES.interests],
+  };
+}
+
+function cloneZeroStats(): ProgressStats {
+  return {
+    ...ZERO_STATS,
+    skillProgress: { ...ZERO_STATS.skillProgress },
+    courseProgress: { ...ZERO_STATS.courseProgress },
+  };
+}
+
+function clearAllButterflyLocalStorage(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith("butterfly_")) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function writeLocalAppState(
+  prefs: UserPreferences,
+  st: ProgressStats,
+  cr: number,
+  done: boolean
+): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(prefs));
+    window.localStorage.setItem(STORAGE_KEYS.stats, JSON.stringify(st));
+    window.localStorage.setItem(STORAGE_KEYS.credits, String(cr));
+    if (done) {
+      window.localStorage.setItem(STORAGE_KEYS.onboardingDone, "true");
+    } else {
+      window.localStorage.removeItem(STORAGE_KEYS.onboardingDone);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function loadInitialCredits(): number {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEYS.credits);
@@ -179,6 +230,14 @@ export default function App() {
   const [authChecking, setAuthChecking] = useState<boolean>(true);
   const hadLocalNameAtBootRef = useRef<boolean>(hasSavedLocalName());
   const signUpInOnboardingRef = useRef<boolean>(false);
+  const cloudHydratedUserIdRef = useRef<string | null>(null);
+  const inFlightHydrationRef = useRef<{
+    userId: string;
+    promise: Promise<void>;
+  } | null>(null);
+  const skipNextCloudSaveRef = useRef<boolean>(false);
+  const suppressLocalWriteOnceRef = useRef<boolean>(false);
+  const cloudSaveTimerRef = useRef<number | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [isSending, setIsSending] = useState(false);
@@ -190,54 +249,200 @@ export default function App() {
     subtitle: string;
   }>({ open: false, title: "", subtitle: "" });
 
+  const latestStateRef = useRef({
+    authUser,
+    preferences,
+    stats,
+    credits,
+    onboardingDone,
+  });
+  latestStateRef.current = {
+    authUser,
+    preferences,
+    stats,
+    credits,
+    onboardingDone,
+  };
+
   const retryCountRef = useRef(0);
+
+  const clearPendingCloudSave = useCallback(() => {
+    if (cloudSaveTimerRef.current !== null) {
+      window.clearTimeout(cloudSaveTimerRef.current);
+      cloudSaveTimerRef.current = null;
+    }
+  }, []);
+
+  const resetLocalGuestState = useCallback(() => {
+    clearPendingCloudSave();
+    signUpInOnboardingRef.current = false;
+    hadLocalNameAtBootRef.current = false;
+    cloudHydratedUserIdRef.current = null;
+    inFlightHydrationRef.current = null;
+    skipNextCloudSaveRef.current = false;
+    suppressLocalWriteOnceRef.current = true;
+    clearAllButterflyLocalStorage();
+
+    setAuthUser(null);
+    setPreferences(cloneDefaultPreferences());
+    setStats(cloneZeroStats());
+    setMessages(INITIAL_MESSAGES);
+    setCredits(300);
+    setCelebration({ open: false, title: "", subtitle: "" });
+    setOpenCoursesOnHome(false);
+    setOnboardingSessionId((prev) => prev + 1);
+    setOnboardingDone(false);
+    setScreen("onboarding");
+  }, [clearPendingCloudSave]);
+
+  const hydrateCloudForUser = useCallback(async (nextUser: AuthUser) => {
+    if (cloudHydratedUserIdRef.current === nextUser.id) return;
+    if (inFlightHydrationRef.current?.userId === nextUser.id) {
+      await inFlightHydrationRef.current.promise;
+      return;
+    }
+
+    const promise = (async () => {
+      const cloudRow = await loadCloudProfile(nextUser.id);
+      if (cloudRow) {
+        const bundle = cloudRow.stats || {};
+        const mergedPrefs: UserPreferences = {
+          ...DEFAULT_PREFERENCES,
+          ...(bundle.preferences || {}),
+          name:
+            cloudRow.name?.trim() ||
+            bundle.preferences?.name?.trim() ||
+            nextUser.name,
+          avatarUrl: cloudRow.avatar_url ?? bundle.preferences?.avatarUrl ?? "",
+          email: nextUser.email || bundle.preferences?.email || "",
+          isGuest: false,
+        };
+        const rawStats: Partial<ProgressStats> = bundle.stats || {};
+        const mergedStats: ProgressStats = {
+          ...ZERO_STATS,
+          ...rawStats,
+          skillProgress: {
+            ...ZERO_STATS.skillProgress,
+            ...(rawStats.skillProgress || {}),
+          },
+          courseProgress: {
+            ...ZERO_STATS.courseProgress,
+            ...(rawStats.courseProgress || {}),
+          },
+        };
+        const mergedCredits =
+          typeof bundle.credits === "number" &&
+          Number.isFinite(bundle.credits) &&
+          bundle.credits >= 0
+            ? bundle.credits
+            : 300;
+        const mergedOnboardingDone =
+          typeof bundle.onboardingDone === "boolean"
+            ? bundle.onboardingDone
+            : true;
+
+        skipNextCloudSaveRef.current = true;
+        suppressLocalWriteOnceRef.current = false;
+        hadLocalNameAtBootRef.current = true;
+
+        setPreferences(mergedPrefs);
+        setStats(mergedStats);
+        setCredits(mergedCredits);
+        setOnboardingDone(mergedOnboardingDone);
+        writeLocalAppState(
+          mergedPrefs,
+          mergedStats,
+          mergedCredits,
+          mergedOnboardingDone
+        );
+
+        if (!signUpInOnboardingRef.current && mergedOnboardingDone) {
+          setScreen((prevScreen) =>
+            prevScreen === "onboarding" ? "home" : prevScreen
+          );
+        }
+      } else {
+        const snap = latestStateRef.current;
+        const initialPrefs: UserPreferences = {
+          ...snap.preferences,
+          email: nextUser.email,
+          isGuest: false,
+          name: hadLocalNameAtBootRef.current
+            ? snap.preferences.name || nextUser.name
+            : nextUser.name,
+        };
+        const initialDone = signUpInOnboardingRef.current
+          ? snap.onboardingDone
+          : true;
+
+        skipNextCloudSaveRef.current = true;
+        suppressLocalWriteOnceRef.current = false;
+        setPreferences(initialPrefs);
+        if (!signUpInOnboardingRef.current) {
+          setOnboardingDone(true);
+        }
+        writeLocalAppState(
+          initialPrefs,
+          snap.stats,
+          snap.credits,
+          initialDone
+        );
+
+        await saveCloudProfile(
+          nextUser.id,
+          initialPrefs.name,
+          initialPrefs.avatarUrl || "",
+          {
+            preferences: initialPrefs,
+            stats: snap.stats,
+            credits: snap.credits,
+            onboardingDone: initialDone,
+          }
+        );
+
+        if (!signUpInOnboardingRef.current) {
+          setScreen((prevScreen) =>
+            prevScreen === "onboarding" ? "home" : prevScreen
+          );
+        }
+      }
+
+      cloudHydratedUserIdRef.current = nextUser.id;
+    })();
+
+    inFlightHydrationRef.current = { userId: nextUser.id, promise };
+    try {
+      await promise;
+    } finally {
+      if (inFlightHydrationRef.current?.promise === promise) {
+        inFlightHydrationRef.current = null;
+      }
+    }
+  }, []);
 
   // Supabase Auth Session Persistence & Auth State Subscription
   useEffect(() => {
     let active = true;
 
-    const applySignedInSession = (supaUser: {
+    const toAuthUser = (supaUser: {
       id: string;
       email?: string;
       user_metadata?: Record<string, unknown>;
-    }) => {
-      const nextUser: AuthUser = {
-        id: supaUser.id,
-        name: extractNameFromSupabaseUser(supaUser),
-        email: supaUser.email || "",
-        isGuest: false,
-      };
-      setAuthUser(nextUser);
-
-      setPreferences((prev) => ({
-        ...prev,
-        email: nextUser.email,
-        isGuest: false,
-        name:
-          hadLocalNameAtBootRef.current || signUpInOnboardingRef.current
-            ? prev.name
-            : nextUser.name,
-      }));
-
-      if (!signUpInOnboardingRef.current) {
-        setOnboardingDone(true);
-        try {
-          window.localStorage.setItem(STORAGE_KEYS.onboardingDone, "true");
-        } catch {
-          // ignore storage errors
-        }
-        setScreen((prevScreen) =>
-          prevScreen === "onboarding" ? "home" : prevScreen
-        );
-      }
-    };
+    }): AuthUser => ({
+      id: supaUser.id,
+      name: extractNameFromSupabaseUser(supaUser),
+      email: supaUser.email || "",
+      isGuest: false,
+    });
 
     const initSession = async () => {
       try {
         const { data } = await supabase.auth.getSession();
         if (!active) return;
         if (data.session?.user) {
-          applySignedInSession(data.session.user);
+          const nextUser = toAuthUser(data.session.user);
+          setAuthUser(nextUser);
+          await hydrateCloudForUser(nextUser);
         }
       } catch {
         // Ignore network/session errors and fall back to local state
@@ -255,9 +460,16 @@ export default function App() {
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       if (session?.user) {
-        applySignedInSession(session.user);
+        const nextUser = toAuthUser(session.user);
+        setAuthUser(nextUser);
+        void hydrateCloudForUser(nextUser);
       } else if (event === "SIGNED_OUT") {
-        setAuthUser(null);
+        if (
+          latestStateRef.current.authUser !== null ||
+          latestStateRef.current.onboardingDone
+        ) {
+          resetLocalGuestState();
+        }
       }
     });
 
@@ -265,36 +477,69 @@ export default function App() {
       active = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [hydrateCloudForUser, resetLocalGuestState]);
 
-  // Persist preferences & stats cleanly
+  // Persist state locally and debounced to Supabase when logged in
   useEffect(() => {
     if (authChecking) return;
+
+    if (suppressLocalWriteOnceRef.current) {
+      suppressLocalWriteOnceRef.current = false;
+      return;
+    }
+
     try {
       window.localStorage.setItem(
         STORAGE_KEYS.preferences,
         JSON.stringify(preferences)
       );
-    } catch {
-      // ignore storage errors
-    }
-  }, [preferences, authChecking]);
-
-  useEffect(() => {
-    try {
       window.localStorage.setItem(STORAGE_KEYS.stats, JSON.stringify(stats));
-    } catch {
-      // ignore storage errors
-    }
-  }, [stats]);
-
-  useEffect(() => {
-    try {
       window.localStorage.setItem(STORAGE_KEYS.credits, String(credits));
     } catch {
       // ignore storage errors
     }
-  }, [credits]);
+
+    if (
+      !authUser ||
+      preferences.isGuest ||
+      cloudHydratedUserIdRef.current !== authUser.id
+    ) {
+      return;
+    }
+
+    if (skipNextCloudSaveRef.current) {
+      skipNextCloudSaveRef.current = false;
+      return;
+    }
+
+    clearPendingCloudSave();
+    cloudSaveTimerRef.current = window.setTimeout(() => {
+      cloudSaveTimerRef.current = null;
+      void saveCloudProfile(
+        authUser.id,
+        preferences.name,
+        preferences.avatarUrl || "",
+        {
+          preferences,
+          stats,
+          credits,
+          onboardingDone,
+        }
+      );
+    }, 800);
+
+    return () => {
+      clearPendingCloudSave();
+    };
+  }, [
+    preferences,
+    stats,
+    credits,
+    onboardingDone,
+    authUser,
+    authChecking,
+    clearPendingCloudSave,
+  ]);
 
   const handleCompleteOnboarding = useCallback(
     (nextPrefs: UserPreferences) => {
@@ -324,24 +569,14 @@ export default function App() {
     [authUser]
   );
 
-  const handleLoginSuccess = useCallback((user: AuthUser) => {
-    signUpInOnboardingRef.current = false;
-    setAuthUser(user);
-    setPreferences((prev) => ({
-      ...prev,
-      isGuest: false,
-      email: user.email,
-      name: hadLocalNameAtBootRef.current ? prev.name : user.name,
-    }));
-    hadLocalNameAtBootRef.current = true;
-    setOnboardingDone(true);
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.onboardingDone, "true");
-    } catch {
-      // ignore storage errors
-    }
-    setScreen("home");
-  }, []);
+  const handleLoginSuccess = useCallback(
+    async (user: AuthUser) => {
+      signUpInOnboardingRef.current = false;
+      setAuthUser(user);
+      await hydrateCloudForUser(user);
+    },
+    [hydrateCloudForUser]
+  );
 
   const handleSaveEditedPreferences = useCallback(
     (nextPrefs: UserPreferences) => {
@@ -373,60 +608,22 @@ export default function App() {
   );
 
   const handleLogOut = useCallback(async () => {
-    signUpInOnboardingRef.current = false;
+    clearPendingCloudSave();
     try {
       await signOutUser();
     } catch {
       // Clear local session state even if network fails
     }
-    setAuthUser(null);
-    setPreferences((prev) => ({
-      ...prev,
-      isGuest: true,
-      email: "",
-    }));
-    try {
-      window.localStorage.removeItem(STORAGE_KEYS.onboardingDone);
-    } catch {
-      // ignore storage errors
-    }
-    setOnboardingSessionId((prev) => prev + 1);
-    setOnboardingDone(false);
-    setScreen("onboarding");
-  }, []);
+    resetLocalGuestState();
+  }, [clearPendingCloudSave, resetLocalGuestState]);
 
   const handleResetOnboarding = useCallback(() => {
-    signUpInOnboardingRef.current = false;
-    hadLocalNameAtBootRef.current = false;
+    clearPendingCloudSave();
     if (authUser) {
       void signOutUser().catch(() => {});
-      setAuthUser(null);
     }
-    try {
-      window.localStorage.removeItem(STORAGE_KEYS.onboardingDone);
-      window.localStorage.removeItem(STORAGE_KEYS.preferences);
-      window.localStorage.removeItem(STORAGE_KEYS.stats);
-      window.localStorage.removeItem(STORAGE_KEYS.credits);
-    } catch {
-      // ignore storage errors
-    }
-    setPreferences({
-      ...DEFAULT_PREFERENCES,
-      interests: [...DEFAULT_PREFERENCES.interests],
-    });
-    setStats({
-      ...ZERO_STATS,
-      skillProgress: { ...ZERO_STATS.skillProgress },
-      courseProgress: { ...ZERO_STATS.courseProgress },
-    });
-    setMessages(INITIAL_MESSAGES);
-    setCredits(300);
-    setCelebration({ open: false, title: "", subtitle: "" });
-    setOpenCoursesOnHome(false);
-    setOnboardingSessionId((prev) => prev + 1);
-    setOnboardingDone(false);
-    setScreen("onboarding");
-  }, [authUser]);
+    resetLocalGuestState();
+  }, [authUser, clearPendingCloudSave, resetLocalGuestState]);
 
   const handleCompleteSession = useCallback(
     (label: string, skill?: SkillInterest, courseId?: string) => {
