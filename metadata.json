@@ -1,0 +1,6 @@
+{
+  "name": "Butterfly",
+  "description": "Butterfly — AI-powered pastel aurora glass mobile language-learning companion with daily goals, quick practice, and smart conversation tutoring.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

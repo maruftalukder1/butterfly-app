@@ -1,0 +1,225 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --bg-aurora-page:
+      radial-gradient(circle at 14% 12%, rgba(212, 202, 255, 0.42) 0%, rgba(212, 202, 255, 0) 46%),
+      radial-gradient(circle at 86% 18%, rgba(196, 226, 255, 0.45) 0%, rgba(196, 226, 255, 0) 48%),
+      radial-gradient(circle at 78% 84%, rgba(255, 214, 232, 0.36) 0%, rgba(255, 214, 232, 0) 50%),
+      radial-gradient(circle at 20% 88%, rgba(255, 228, 208, 0.34) 0%, rgba(255, 228, 208, 0) 48%),
+      linear-gradient(145deg, #f5f2fe 0%, #eff5fe 38%, #fbf3f9 72%, #fdf6f1 100%);
+    --accent-purple: #7c5cff;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg-aurora-page);
+    color: #18182b;
+    caret-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  input,
+  textarea,
+  [contenteditable="true"] {
+    caret-color: #7c5cff;
+  }
+
+  h1,
+  h2,
+  h3 {
+    user-select: none;
+  }
+}
+
+.aurora-glass-card {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    0 12px 32px -12px rgba(103, 88, 178, 0.14),
+    0 2px 8px -2px rgba(103, 88, 178, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+.aurora-phone-shell {
+  background:
+    radial-gradient(circle at 12% 8%, rgba(217, 207, 255, 0.34) 0%, rgba(217, 207, 255, 0) 44%),
+    radial-gradient(circle at 88% 16%, rgba(199, 228, 255, 0.36) 0%, rgba(199, 228, 255, 0) 46%),
+    radial-gradient(circle at 82% 86%, rgba(255, 217, 234, 0.32) 0%, rgba(255, 217, 234, 0) 48%),
+    radial-gradient(circle at 16% 90%, rgba(255, 229, 210, 0.28) 0%, rgba(255, 229, 210, 0) 46%),
+    linear-gradient(155deg, #f6f4fe 0%, #f0f5fe 36%, #faf3f9 72%, #fdf6f2 100%);
+  box-shadow:
+    0 32px 80px -20px rgba(96, 78, 176, 0.22),
+    0 10px 30px -10px rgba(96, 78, 176, 0.12),
+    0 0 0 1px rgba(255, 255, 255, 0.88);
+}
+
+.aurora-sticky-header {
+  background: linear-gradient(
+    90deg,
+    rgba(245, 243, 254, 0.92) 0%,
+    rgba(241, 246, 254, 0.92) 55%,
+    rgba(248, 243, 251, 0.92) 100%
+  );
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.aurora-btn-primary {
+  background: linear-gradient(135deg, #987dff 0%, #7c5cff 52%, #6847ee 100%);
+  color: #ffffff;
+  box-shadow:
+    0 12px 26px -6px rgba(124, 92, 255, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.aurora-btn-primary:hover {
+  background: linear-gradient(135deg, #a289ff 0%, #7453fa 52%, #5f3ee6 100%);
+}
+
+.aurora-premium-card {
+  background:
+    radial-gradient(circle at 12% 14%, rgba(206, 188, 255, 0.34) 0%, rgba(206, 188, 255, 0) 48%),
+    radial-gradient(circle at 92% 86%, rgba(255, 196, 176, 0.28) 0%, rgba(255, 196, 176, 0) 46%),
+    linear-gradient(132deg, #5d3ee0 0%, #7252f5 32%, #8660f7 62%, #ab67d7 85%, #cc6ea0 100%);
+  box-shadow:
+    0 22px 48px -12px rgba(108, 76, 224, 0.48),
+    inset 0 1px 1px rgba(255, 255, 255, 0.32),
+    inset 0 -10px 24px rgba(58, 34, 148, 0.24);
+}
+
+.aurora-pill-nav {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow:
+    0 14px 34px -8px rgba(92, 76, 170, 0.2),
+    0 2px 10px -2px rgba(92, 76, 170, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.aurora-orb-lg {
+  width: clamp(96px, 18dvh, 172px);
+  height: clamp(96px, 18dvh, 172px);
+}
+
+@media (max-height: 760px) {
+  .aurora-orb-lg {
+    width: 110px;
+    height: 110px;
+  }
+}
+
+@media (max-height: 620px) {
+  .aurora-orb-lg {
+    width: 92px;
+    height: 92px;
+  }
+}
+
+@keyframes auroraMorph {
+  0% {
+    border-radius: 52% 48% 55% 45% / 48% 54% 46% 52%;
+    transform: rotate(0deg) scale(1);
+  }
+  33% {
+    border-radius: 46% 54% 48% 52% / 55% 45% 55% 45%;
+    transform: rotate(120deg) scale(1.03);
+  }
+  66% {
+    border-radius: 55% 45% 46% 54% / 46% 56% 44% 54%;
+    transform: rotate(240deg) scale(0.98);
+  }
+  100% {
+    border-radius: 52% 48% 55% 45% / 48% 54% 46% 52%;
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes auroraPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.96;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes floatGentle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes wingFlapSlow {
+  0%,
+  100% {
+    transform: scaleX(1) scaleY(1);
+  }
+  50% {
+    transform: scaleX(0.84) scaleY(1.03);
+  }
+}
+
+@keyframes wingFlapFast {
+  0%,
+  100% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(0.45);
+  }
+}
+
+.animate-aurora-morph {
+  animation: auroraMorph 11s ease-in-out infinite;
+}
+
+.animate-aurora-pulse {
+  animation: auroraPulse 5.5s ease-in-out infinite;
+}
+
+.animate-float-gentle {
+  animation: floatGentle 4s ease-in-out infinite;
+}
+
+.animate-wing-flap-slow {
+  animation: wingFlapSlow 2.6s ease-in-out infinite;
+}
+
+.animate-wing-flap-fast {
+  animation: wingFlapFast 0.42s ease-in-out infinite;
+}
+
+/* Custom sleek scrollbar inside phone screen */
+.phone-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.phone-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.phone-scroll::-webkit-scrollbar-thumb {
+  background: rgba(124, 92, 255, 0.16);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-aurora-morph,
+  .animate-aurora-pulse,
+  .animate-float-gentle,
+  .animate-wing-flap-slow,
+  .animate-wing-flap-fast {
+    animation: none !important;
+  }
+}
