@@ -1,23 +1,24 @@
-import { useEffect, useRef } from "react";
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import {
   Award,
   Bell,
   BookOpen,
+  Camera,
+  Check,
   ChevronRight,
   Crown,
   Flame,
-  Home,
   Lock,
   LogOut,
-  MessageCircle,
   Pencil,
   RotateCcw,
   Sparkles,
-  User,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { Avatar } from "../components/Avatar";
+import { BottomNavBar } from "../components/BottomNavBar";
 import { ButterflyLogo } from "../components/ButterflyLogo";
 import {
   DailyGoalMinutes,
@@ -40,6 +41,52 @@ interface ProfileScreenProps {
 
 const DAILY_GOALS: DailyGoalMinutes[] = [5, 10, 15, 20];
 
+async function readAvatarAsDataUrl(file: File): Promise<string> {
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Could not read image."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Could not read image."));
+    reader.readAsDataURL(file);
+  });
+
+  // Resize large photos cleanly so they always fit within localStorage quota
+  if (file.size <= 140 * 1024) {
+    return rawDataUrl;
+  }
+
+  return await new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSide = 256;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      } catch {
+        resolve(rawDataUrl);
+      }
+    };
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
+  });
+}
+
 export function ProfileScreen({
   preferences,
   stats,
@@ -53,10 +100,43 @@ export function ProfileScreen({
   onResetOnboarding,
 }: ProfileScreenProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(preferences.name);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo(0, 0);
   }, []);
+
+  useEffect(() => {
+    setNameDraft(preferences.name);
+  }, [preferences.name]);
+
+  const handleAvatarChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setAvatarError("Please choose an image file.");
+      return;
+    }
+    try {
+      setAvatarError(null);
+      const dataUrl = await readAvatarAsDataUrl(file);
+      onUpdatePreferences({ avatarUrl: dataUrl });
+    } catch {
+      setAvatarError("Could not load that image. Please try another file.");
+    }
+  };
+
+  const handleSaveName = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = nameDraft.trim();
+    if (!trimmed) return;
+    onUpdatePreferences({ name: trimmed });
+    setEditingName(false);
+  };
 
   const dailyGoalReached = stats.dailyMinutesDone >= preferences.dailyGoalMinutes;
 
@@ -65,7 +145,7 @@ export function ProfileScreen({
       id: "first-flutter",
       title: "First Flutter",
       desc: "Started your journey",
-      earned: true,
+      earned: stats.completedSessions > 0,
     },
     {
       id: "chrysalis-streak",
@@ -77,13 +157,13 @@ export function ProfileScreen({
       id: "daily-bloom",
       title: "Daily Bloom",
       desc: "Hit 100% daily goal",
-      earned: dailyGoalReached || stats.completedSessions > 0,
+      earned: dailyGoalReached && stats.completedSessions > 0,
     },
     {
       id: "aurora-speaker",
       title: "Aurora Speaker",
       desc: "Completed speaking practice",
-      earned: true,
+      earned: (stats.skillProgress?.Speaking ?? 0) > 0,
     },
     {
       id: "word-monarch",
@@ -118,22 +198,106 @@ export function ProfileScreen({
         </header>
 
         <div className="px-5 pt-2 space-y-5">
-          {/* Identity Card */}
-          <section className="aurora-glass-card rounded-[26px] p-5 flex items-center gap-4">
-            <Avatar sizeClass="w-16 h-16" />
-            <div className="min-w-0 flex-1">
-              <h2 className="text-[18px] font-extrabold text-[#18182B] leading-snug">
-                {preferences.name}
-              </h2>
-              <p className="text-[13px] font-medium text-[#6E6D89] mt-0.5">
-                {`${preferences.level} · Learning ${preferences.targetLanguage}`}
-              </p>
-              <p className="text-[12px] text-[#7C5CFF] font-semibold mt-1">
-                {preferences.isGuest
-                  ? "Guest Learner"
-                  : preferences.email || "Demo Profile"}
-              </p>
+          {/* Identity Card with Editable Avatar & Display Name */}
+          <section className="aurora-glass-card rounded-[26px] p-5">
+            <div className="flex items-center gap-4">
+              <div className="relative shrink-0">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleAvatarChange(e)}
+                  aria-label="Upload profile photo"
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  aria-label="Change profile photo"
+                  title="Change profile photo"
+                  className="relative rounded-full cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF] focus-visible:ring-offset-2"
+                >
+                  <Avatar
+                    src={preferences.avatarUrl}
+                    name={preferences.name}
+                    sizeClass="w-16 h-16"
+                  />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-[#7C5CFF] text-white ring-2 ring-white shadow-md flex items-center justify-center group-hover:scale-105 transition-transform">
+                    <Camera className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                {editingName ? (
+                  <form onSubmit={handleSaveName} className="space-y-2">
+                    <input
+                      type="text"
+                      value={nameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      placeholder="Your name"
+                      aria-label="Display name"
+                      autoFocus
+                      className="w-full min-h-[42px] rounded-xl bg-[#F7F6FC] px-3 text-[15px] font-bold text-[#18182B] ring-1 ring-[#D9CEFF] focus:outline-none focus:ring-2 focus:ring-[#7C5CFF]"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={!nameDraft.trim()}
+                        className="min-h-[36px] px-3.5 rounded-xl aurora-btn-primary text-[12.5px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Save</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNameDraft(preferences.name);
+                          setEditingName(false);
+                        }}
+                        className="min-h-[36px] px-3 rounded-xl bg-[#F4F2FA] text-[#5C5B75] text-[12.5px] font-semibold flex items-center gap-1 hover:bg-[#EAE6FA] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Cancel</span>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-[18px] font-extrabold text-[#18182B] leading-snug truncate">
+                      {preferences.name}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNameDraft(preferences.name);
+                        setEditingName(true);
+                      }}
+                      aria-label="Edit name"
+                      title="Edit name"
+                      className="w-8 h-8 rounded-full bg-[#F4F0FF] text-[#7C5CFF] hover:bg-[#EAE3FF] flex items-center justify-center shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF]"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <p className="text-[13px] font-medium text-[#6E6D89] mt-0.5">
+                  {`${preferences.level} · Learning ${preferences.targetLanguage}`}
+                </p>
+                <p className="text-[12px] text-[#7C5CFF] font-semibold mt-1">
+                  {preferences.isGuest
+                    ? "Guest Learner"
+                    : preferences.email || "Demo Profile"}
+                </p>
+              </div>
             </div>
+
+            {avatarError && (
+              <p className="text-[12.5px] font-medium text-[#DC2626] mt-2.5">
+                {avatarError}
+              </p>
+            )}
           </section>
 
           {/* Stats Row */}
@@ -439,58 +603,14 @@ export function ProfileScreen({
         </div>
       </div>
 
-      {/* Centered Bottom Floating Navigation + Sparkles Action Button */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-2.5rem)] max-w-[400px] z-20 flex items-center gap-3 pointer-events-none">
-        <nav
-          aria-label="Primary navigation"
-          className="flex-1 aurora-pill-nav rounded-full h-[60px] px-2.5 flex items-center justify-around pointer-events-auto"
-        >
-          <button
-            type="button"
-            onClick={onOpenHome}
-            aria-label="Home"
-            className="w-11 h-11 rounded-full text-[#8E8DA7] hover:text-[#7C5CFF] hover:bg-[#F5F3FF] flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF]"
-          >
-            <Home className="w-[19px] h-[19px]" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenTutor}
-            aria-label="Open AI Tutor Chat"
-            className="w-11 h-11 rounded-full text-[#8E8DA7] hover:text-[#7C5CFF] hover:bg-[#F5F3FF] flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF]"
-          >
-            <MessageCircle className="w-[20px] h-[20px]" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenCourses}
-            aria-label="Courses"
-            className="w-11 h-11 rounded-full text-[#8E8DA7] hover:text-[#7C5CFF] hover:bg-[#F5F3FF] flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF]"
-          >
-            <BookOpen className="w-[20px] h-[20px]" />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Profile"
-            className="w-11 h-11 rounded-full aurora-btn-primary flex items-center justify-center cursor-pointer transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#7C5CFF]"
-          >
-            <User className="w-[20px] h-[20px]" />
-          </button>
-        </nav>
-
-        {/* Overlapping Large Purple Sparkles FAB */}
-        <button
-          type="button"
-          onClick={onOpenTutor}
-          aria-label="Start Butterfly AI Tutor"
-          className="pointer-events-auto -ml-5 w-[62px] h-[62px] rounded-full aurora-btn-primary flex items-center justify-center ring-4 ring-[#F4F2FC] hover:scale-105 active:scale-95 transition-transform cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#7C5CFF]"
-        >
-          <Sparkles className="w-6 h-6" />
-        </button>
-      </div>
+      {/* Bottom Navigation Bar (5-column layout, centered AI Assistant FAB) */}
+      <BottomNavBar
+        activeTab="profile"
+        onHome={onOpenHome}
+        onTutor={onOpenTutor}
+        onCourses={onOpenCourses}
+        onProfile={() => scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" })}
+      />
     </div>
   );
 }

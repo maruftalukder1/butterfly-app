@@ -8,16 +8,13 @@ import {
   CheckCircle2,
   FileText,
   Headphones,
-  Home,
   Layers,
-  MessageCircle,
   Mic,
   PenLine,
-  Sparkles,
-  User,
   X,
 } from "lucide-react";
 import { Avatar } from "../components/Avatar";
+import { BottomNavBar } from "../components/BottomNavBar";
 import { ButterflyLogo } from "../components/ButterflyLogo";
 import {
   ButterflyMascot,
@@ -39,8 +36,13 @@ interface HomeScreenProps {
   onClearInitialCourses?: () => void;
   onOpenTutor: () => void;
   onOpenProfile: () => void;
+  onOpenPractice: (skill: SkillInterest) => void;
   onStartTopic: (prompt: string) => void;
-  onCompleteSession: (label: string) => void;
+  onCompleteSession: (
+    label: string,
+    skill?: SkillInterest,
+    courseId?: string
+  ) => void;
 }
 
 interface PracticeCardItem {
@@ -48,14 +50,12 @@ interface PracticeCardItem {
   skill: SkillInterest;
   title: string;
   duration: string;
-  percentage: number;
   gradientStart: string;
   color: string;
   trackColor: string;
   iconBg: string;
   iconColor: string;
   Icon: typeof Mic;
-  prompt: string;
 }
 
 const ALL_PRACTICE_ITEMS: PracticeCardItem[] = [
@@ -64,84 +64,72 @@ const ALL_PRACTICE_ITEMS: PracticeCardItem[] = [
     skill: "Speaking",
     title: "Speaking",
     duration: "10-15 Min",
-    percentage: 70,
     gradientStart: "#B09BFF",
     color: "#7C5CFF",
     trackColor: "#EFEAFF",
     iconBg: "bg-[#F2EEFF]",
     iconColor: "text-[#7C5CFF]",
     Icon: Mic,
-    prompt: "Let's practice speaking clearly and sounding more natural today.",
   },
   {
     id: "listening",
     skill: "Listening",
     title: "Listening",
     duration: "10-15 Min",
-    percentage: 75,
     gradientStart: "#6AE8B6",
     color: "#2EC486",
     trackColor: "#E4F7EE",
     iconBg: "bg-[#E9FAF2]",
     iconColor: "text-[#2EC486]",
     Icon: Headphones,
-    prompt: "Give me a short listening comprehension exercise with natural speech.",
   },
   {
     id: "reading",
     skill: "Reading",
     title: "Reading",
     duration: "15-20 Min",
-    percentage: 65,
     gradientStart: "#FFB782",
     color: "#FF8C42",
     trackColor: "#FFEDE0",
     iconBg: "bg-[#FFF3EA]",
     iconColor: "text-[#FF8C42]",
     Icon: BookOpen,
-    prompt: "Share a short reading passage and ask me two comprehension questions.",
   },
   {
     id: "writing",
     skill: "Writing",
     title: "Writing",
     duration: "20-25 Min",
-    percentage: 80,
     gradientStart: "#7BC1FF",
     color: "#3B9EFF",
     trackColor: "#E5F1FF",
     iconBg: "bg-[#ECF5FF]",
     iconColor: "text-[#3B9EFF]",
     Icon: PenLine,
-    prompt: "Give me a writing prompt and refine my grammar and phrasing.",
   },
   {
     id: "vocabulary",
     skill: "Vocabulary",
     title: "Vocabulary",
     duration: "10-12 Min",
-    percentage: 68,
     gradientStart: "#C2A1FF",
     color: "#9B6BFF",
     trackColor: "#F2ECFF",
     iconBg: "bg-[#F5F0FF]",
     iconColor: "text-[#9B6BFF]",
     Icon: Layers,
-    prompt: "Let's learn new vocabulary words I can use in everyday conversation.",
   },
   {
     id: "grammar",
     skill: "Grammar",
     title: "Grammar",
     duration: "12-15 Min",
-    percentage: 72,
     gradientStart: "#5EE2D2",
     color: "#14B8A6",
     trackColor: "#E6FAF7",
     iconBg: "bg-[#E8FBF8]",
     iconColor: "text-[#14B8A6]",
     Icon: FileText,
-    prompt: "Give me a quick grammar tip and a sentence to practice.",
   },
 ];
 
@@ -149,7 +137,6 @@ interface CourseItem {
   id: string;
   title: string;
   lesson: string;
-  progress: number;
   accent: string;
   prompt: string;
 }
@@ -159,7 +146,6 @@ const ALL_COURSES: CourseItem[] = [
     id: "french-beginners",
     title: "French For Beginners",
     lesson: "Lesson 7 . At The Café",
-    progress: 80,
     accent: "#7C5CFF",
     prompt: "Let's practice French Lesson 7: ordering at a Parisian café!",
   },
@@ -167,7 +153,6 @@ const ALL_COURSES: CourseItem[] = [
     id: "daily-fluency",
     title: "Daily Conversation Fluency",
     lesson: "Lesson 4 . Morning Routines",
-    progress: 64,
     accent: "#3B9EFF",
     prompt: "Help me build daily English speaking fluency with natural expressions.",
   },
@@ -175,7 +160,6 @@ const ALL_COURSES: CourseItem[] = [
     id: "business-english",
     title: "Business English Essentials",
     lesson: "Lesson 2 . Clear Emails",
-    progress: 45,
     accent: "#2EC486",
     prompt: "Help me write polite and concise professional emails in English.",
   },
@@ -183,7 +167,6 @@ const ALL_COURSES: CourseItem[] = [
     id: "pronunciation",
     title: "Pronunciation & Rhythm",
     lesson: "Lesson 5 . Natural Stress",
-    progress: 90,
     accent: "#FF8C42",
     prompt: "Help me practice natural sentence stress and pronunciation rhythm.",
   },
@@ -196,6 +179,7 @@ export function HomeScreen({
   onClearInitialCourses,
   onOpenTutor,
   onOpenProfile,
+  onOpenPractice,
   onStartTopic,
   onCompleteSession,
 }: HomeScreenProps) {
@@ -204,8 +188,6 @@ export function HomeScreen({
   const [activeSheet, setActiveSheet] = useState<
     null | "notifications" | "practice" | "courses"
   >(initialOpenCourses ? "courses" : null);
-  const [selectedPractice, setSelectedPractice] =
-    useState<PracticeCardItem | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<CourseItem | null>(null);
 
   const cappedMinutes = Math.min(
@@ -218,21 +200,6 @@ export function HomeScreen({
   );
   const [animatedGoalPct, setAnimatedGoalPct] = useState(0);
   const [animatedCoursePct, setAnimatedCoursePct] = useState(0);
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo(0, 0);
-    if (initialOpenCourses && onClearInitialCourses) {
-      onClearInitialCourses();
-    }
-  }, [initialOpenCourses, onClearInitialCourses]);
-
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => {
-      setAnimatedGoalPct(goalPct);
-      setAnimatedCoursePct(80);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [goalPct]);
 
   // Real personalization: selected interests appear first in Quick Practice
   const prioritizedPractice = useMemo(() => {
@@ -257,6 +224,23 @@ export function HomeScreen({
     };
   }, [preferences.targetLanguage, preferences.level]);
 
+  const featuredCoursePct = stats.courseProgress?.[featuredCourse.id] ?? 0;
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo(0, 0);
+    if (initialOpenCourses && onClearInitialCourses) {
+      onClearInitialCourses();
+    }
+  }, [initialOpenCourses, onClearInitialCourses]);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      setAnimatedGoalPct(goalPct);
+      setAnimatedCoursePct(featuredCoursePct);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [goalPct, featuredCoursePct]);
+
   return (
     <div className="relative flex flex-col h-full overflow-hidden">
       {/* Scrollable Main Content */}
@@ -267,7 +251,11 @@ export function HomeScreen({
         {/* Sticky Top Bar */}
         <header className="sticky top-0 z-30 aurora-sticky-header px-5 pt-5 pb-3 flex items-center justify-between gap-3 caret-transparent">
           <div className="flex items-center gap-3 min-w-0">
-            <Avatar sizeClass="w-11 h-11" />
+            <Avatar
+              src={preferences.avatarUrl}
+              name={preferences.name}
+              sizeClass="w-11 h-11"
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <p className="text-[12px] font-medium text-[#7C7B96] leading-tight">
@@ -367,11 +355,12 @@ export function HomeScreen({
               {prioritizedPractice.map((item) => {
                 const Icon = item.Icon;
                 const isPreferred = preferences.interests.includes(item.skill);
+                const pct = stats.skillProgress?.[item.skill] ?? 0;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSelectedPractice(item)}
+                    onClick={() => onOpenPractice(item.skill)}
                     className={`aurora-glass-card rounded-[24px] p-3.5 sm:p-4 text-left hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF] ${
                       isPreferred ? "ring-1 ring-[#D9CEFF]" : ""
                     }`}
@@ -396,7 +385,7 @@ export function HomeScreen({
                       </div>
 
                       <ProgressRing
-                        percentage={item.percentage}
+                        percentage={pct}
                         color={item.color}
                         gradientStart={item.gradientStart}
                         trackColor={item.trackColor}
@@ -475,7 +464,7 @@ export function HomeScreen({
                     />
                   </div>
                   <span className="text-[12px] font-bold text-[#7C5CFF] tabular-nums shrink-0">
-                    {featuredCourse.progress}%
+                    {`${featuredCoursePct}%`}
                   </span>
                 </div>
               </div>
@@ -488,143 +477,16 @@ export function HomeScreen({
         </div>
       </div>
 
-      {/* Centered Bottom Floating Navigation + Sparkles Action Button */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-2.5rem)] max-w-[400px] z-20 flex items-center gap-3 pointer-events-none">
-        <nav
-          aria-label="Primary navigation"
-          className="flex-1 aurora-pill-nav rounded-full h-[60px] px-2.5 flex items-center justify-around pointer-events-auto"
-        >
-          <button
-            type="button"
-            onClick={() => setActiveSheet(null)}
-            aria-label="Home"
-            className="w-11 h-11 rounded-full aurora-btn-primary text-white flex items-center justify-center cursor-pointer transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#7C5CFF]"
-          >
-            <Home className="w-[19px] h-[19px] fill-current" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenTutor}
-            aria-label="Open AI Tutor Chat"
-            className="w-11 h-11 rounded-full text-[#8E8DA7] hover:text-[#7C5CFF] hover:bg-[#F5F3FF] flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF]"
-          >
-            <MessageCircle className="w-[20px] h-[20px]" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              setActiveSheet(activeSheet === "courses" ? null : "courses")
-            }
-            aria-label="Courses"
-            className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF] ${
-              activeSheet === "courses"
-                ? "bg-[#F2EEFF] text-[#7C5CFF]"
-                : "text-[#8E8DA7] hover:text-[#7C5CFF] hover:bg-[#F5F3FF]"
-            }`}
-          >
-            <BookOpen className="w-[20px] h-[20px]" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenProfile}
-            aria-label="Profile"
-            className="w-11 h-11 rounded-full text-[#8E8DA7] hover:text-[#7C5CFF] hover:bg-[#F5F3FF] flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF]"
-          >
-            <User className="w-[20px] h-[20px]" />
-          </button>
-        </nav>
-
-        {/* Overlapping Large Purple Sparkles FAB */}
-        <button
-          type="button"
-          onClick={onOpenTutor}
-          aria-label="Start Butterfly AI Tutor"
-          className="pointer-events-auto -ml-5 w-[62px] h-[62px] rounded-full aurora-btn-primary text-white flex items-center justify-center ring-4 ring-[#F4F2FC] hover:scale-105 active:scale-95 transition-transform cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#7C5CFF]"
-        >
-          <Sparkles className="w-6 h-6" />
-        </button>
-      </div>
-
-      {/* Practice Session Quick Action Sheet (Complete or Open AI Tutor) */}
-      <AnimatePresence>
-        {selectedPractice && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 z-40 bg-[#18182B]/22 backdrop-blur-[2px] flex items-end justify-center p-4"
-            onClick={() => setSelectedPractice(null)}
-          >
-            <motion.div
-              initial={{ y: 24, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 24, opacity: 0 }}
-              transition={{ duration: 0.22 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[480px] bg-white rounded-[26px] p-5 shadow-[0_20px_50px_rgba(32,26,72,0.22)]"
-            >
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-11 h-11 rounded-full ${selectedPractice.iconBg} ${selectedPractice.iconColor} flex items-center justify-center`}
-                  >
-                    <selectedPractice.Icon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-[16px] font-bold text-[#18182B]">
-                      {`${selectedPractice.title} Practice`}
-                    </h3>
-                    <p className="text-[12.5px] text-[#7C7B96]">
-                      {selectedPractice.duration} · {selectedPractice.percentage}% mastery
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPractice(null)}
-                  aria-label="Close"
-                  className="w-10 h-10 rounded-full bg-[#F5F4FA] text-[#6B6A84] flex items-center justify-center hover:bg-[#ECE9F9] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <p className="text-[14px] text-[#5C5B75] leading-relaxed mb-4">
-                {`Start a guided ${selectedPractice.title.toLowerCase()} session with Butterfly AI Tutor, or mark today's ${selectedPractice.title.toLowerCase()} drill complete to add 5 minutes to your daily goal.`}
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const label = `${selectedPractice.title} Practice`;
-                    setSelectedPractice(null);
-                    onCompleteSession(label);
-                  }}
-                  className="min-h-[48px] rounded-2xl aurora-btn-primary text-white font-bold text-[14px] flex items-center justify-center gap-2 cursor-pointer transition-all"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Complete (+5 min)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedPractice(null);
-                    onOpenTutor();
-                  }}
-                  className="min-h-[48px] rounded-2xl bg-[#F4F0FF] text-[#5B3FD9] font-bold text-[14px] hover:bg-[#EAE3FF] cursor-pointer"
-                >
-                  Practice with AI Tutor
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Bottom Navigation Bar (5-column layout, centered AI Assistant FAB) */}
+      <BottomNavBar
+        activeTab={activeSheet === "courses" ? "courses" : "home"}
+        onHome={() => setActiveSheet(null)}
+        onTutor={onOpenTutor}
+        onCourses={() =>
+          setActiveSheet(activeSheet === "courses" ? null : "courses")
+        }
+        onProfile={onOpenProfile}
+      />
 
       {/* Course Lesson Quick Action Sheet */}
       <AnimatePresence>
@@ -650,7 +512,7 @@ export function HomeScreen({
                     {selectedCourse.title}
                   </h3>
                   <p className="text-[12.5px] text-[#7C7B96]">
-                    {selectedCourse.lesson} · {selectedCourse.progress}% complete
+                    {`${selectedCourse.lesson} · ${stats.courseProgress?.[selectedCourse.id] ?? 0}% complete`}
                   </p>
                 </div>
                 <button
@@ -668,8 +530,9 @@ export function HomeScreen({
                   type="button"
                   onClick={() => {
                     const label = `${selectedCourse.title} — ${selectedCourse.lesson}`;
+                    const courseId = selectedCourse.id;
                     setSelectedCourse(null);
-                    onCompleteSession(label);
+                    onCompleteSession(label, undefined, courseId);
                   }}
                   className="min-h-[48px] rounded-2xl aurora-btn-primary text-white font-bold text-[14px] flex items-center justify-center gap-2 cursor-pointer transition-all"
                 >
@@ -760,19 +623,18 @@ export function HomeScreen({
                   <div className="space-y-2">
                     {ALL_PRACTICE_ITEMS.map((item) => {
                       const Icon = item.Icon;
+                      const pct = stats.skillProgress?.[item.skill] ?? 0;
                       return (
-                        <div
+                        <button
                           key={item.id}
-                          className="p-2.5 rounded-2xl bg-[#F8F7FE] flex items-center justify-between gap-2.5"
+                          type="button"
+                          onClick={() => {
+                            setActiveSheet(null);
+                            onOpenPractice(item.skill);
+                          }}
+                          className="w-full p-2.5 rounded-2xl bg-[#F8F7FE] hover:bg-[#EFEAFF] flex items-center justify-between gap-2.5 text-left cursor-pointer transition-colors"
                         >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveSheet(null);
-                              onStartTopic(item.prompt);
-                            }}
-                            className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer py-0.5"
-                          >
+                          <div className="flex-1 min-w-0 flex items-center gap-3 py-0.5">
                             <div
                               className={`w-10 h-10 rounded-full ${item.iconBg} ${item.iconColor} flex items-center justify-center shrink-0`}
                             >
@@ -786,29 +648,22 @@ export function HomeScreen({
                                 {item.duration}
                               </p>
                             </div>
-                          </button>
+                          </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-2.5 shrink-0">
                             <ProgressRing
-                              percentage={item.percentage}
+                              percentage={pct}
                               color={item.color}
                               gradientStart={item.gradientStart}
                               trackColor={item.trackColor}
                               size={38}
                               strokeWidth={3.8}
                             />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveSheet(null);
-                                onCompleteSession(`${item.title} Practice`);
-                              }}
-                              className="min-h-[38px] px-3 rounded-xl aurora-btn-primary text-white text-[12.5px] font-bold cursor-pointer transition-all"
-                            >
-                              Complete
-                            </button>
+                            <div className="w-8 h-8 rounded-full bg-white text-[#7C5CFF] flex items-center justify-center shadow-xs">
+                              <ArrowUpRight className="w-4 h-4" />
+                            </div>
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -816,58 +671,63 @@ export function HomeScreen({
 
                 {activeSheet === "courses" && (
                   <div className="space-y-2 text-[14px]">
-                    {ALL_COURSES.map((course) => (
-                      <div
-                        key={course.id}
-                        className="p-3 rounded-2xl bg-[#F7F6FE] flex items-center justify-between gap-3"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveSheet(null);
-                            onStartTopic(course.prompt);
-                          }}
-                          className="flex-1 min-w-0 text-left cursor-pointer"
+                    {ALL_COURSES.map((course) => {
+                      const coursePct = stats.courseProgress?.[course.id] ?? 0;
+                      return (
+                        <div
+                          key={course.id}
+                          className="p-3 rounded-2xl bg-[#F7F6FE] flex items-center justify-between gap-3"
                         >
-                          <p className="font-bold text-[#18182B]">
-                            {course.title}
-                          </p>
-                          <p className="text-[12.5px] text-[#6E6D89] mt-0.5">
-                            {course.lesson}
-                          </p>
-                          <div className="flex items-center gap-2 mt-2">
-                            <div className="flex-1 h-1.5 rounded-full bg-[#E8E4FA] overflow-hidden">
-                              <div
-                                className="h-full rounded-full"
-                                style={{
-                                  width: `${course.progress}%`,
-                                  background: `linear-gradient(90deg, ${course.accent}99 0%, ${course.accent} 100%)`,
-                                }}
-                              />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveSheet(null);
+                              onStartTopic(course.prompt);
+                            }}
+                            className="flex-1 min-w-0 text-left cursor-pointer"
+                          >
+                            <p className="font-bold text-[#18182B]">
+                              {course.title}
+                            </p>
+                            <p className="text-[12.5px] text-[#6E6D89] mt-0.5">
+                              {course.lesson}
+                            </p>
+                            <div className="flex items-center gap-2 mt-2">
+                              <div className="flex-1 h-1.5 rounded-full bg-[#E8E4FA] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${coursePct}%`,
+                                    background: `linear-gradient(90deg, ${course.accent}99 0%, ${course.accent} 100%)`,
+                                  }}
+                                />
+                              </div>
+                              <span
+                                className="text-[12px] font-bold tabular-nums"
+                                style={{ color: course.accent }}
+                              >
+                                {`${coursePct}%`}
+                              </span>
                             </div>
-                            <span
-                              className="text-[12px] font-bold tabular-nums"
-                              style={{ color: course.accent }}
-                            >
-                              {course.progress}%
-                            </span>
-                          </div>
-                        </button>
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveSheet(null);
-                            onCompleteSession(
-                              `${course.title} — ${course.lesson}`
-                            );
-                          }}
-                          className="min-h-[40px] px-3 rounded-xl aurora-btn-primary text-white text-[12.5px] font-bold cursor-pointer shrink-0 transition-all"
-                        >
-                          Complete
-                        </button>
-                      </div>
-                    ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveSheet(null);
+                              onCompleteSession(
+                                `${course.title} — ${course.lesson}`,
+                                undefined,
+                                course.id
+                              );
+                            }}
+                            className="min-h-[40px] px-3 rounded-xl aurora-btn-primary text-white text-[12.5px] font-bold cursor-pointer shrink-0 transition-all"
+                          >
+                            Complete
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

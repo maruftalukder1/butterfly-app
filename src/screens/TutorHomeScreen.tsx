@@ -10,12 +10,15 @@ import { AuroraOrb } from "../components/AuroraOrb";
 import { ButterflyLogo } from "../components/ButterflyLogo";
 import { ChatInputBar } from "../components/ChatInputBar";
 
+import { SkillInterest, TargetLanguage } from "../types/app";
+
 interface TutorHomeScreenProps {
   userName: string;
+  targetLanguage: TargetLanguage;
   credits: number;
   onBack: () => void;
   onOpenChat: () => void;
-  onStartTopic: (prompt: string) => void;
+  onOpenPractice: (skill: SkillInterest) => void;
   onSendMessage: (message: string) => void;
   onResetChat: () => void;
   onUpgradeClick: () => void;
@@ -23,10 +26,11 @@ interface TutorHomeScreenProps {
 
 export function TutorHomeScreen({
   userName,
+  targetLanguage,
   credits,
   onBack,
   onOpenChat,
-  onStartTopic,
+  onOpenPractice,
   onSendMessage,
   onResetChat,
   onUpgradeClick,
@@ -120,11 +124,7 @@ export function TutorHomeScreen({
           <div className="grid grid-cols-2 gap-3 sm:gap-4 w-full">
             <button
               type="button"
-              onClick={() =>
-                onStartTopic(
-                  "I'd like to practice speaking clearly and sound more natural today."
-                )
-              }
+              onClick={() => onOpenPractice("Speaking")}
               className="aurora-glass-card rounded-[24px] p-3.5 sm:p-4 text-left hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 cursor-pointer group flex flex-col justify-between min-h-[122px] sm:min-h-[144px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF]"
             >
               <div className="flex items-start justify-between">
@@ -146,11 +146,7 @@ export function TutorHomeScreen({
 
             <button
               type="button"
-              onClick={() =>
-                onStartTopic(
-                  "Let's learn new vocabulary words I can use in everyday conversation."
-                )
-              }
+              onClick={() => onOpenPractice("Vocabulary")}
               className="aurora-glass-card rounded-[24px] p-3.5 sm:p-4 text-left hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 cursor-pointer group flex flex-col justify-between min-h-[122px] sm:min-h-[144px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C5CFF]"
             >
               <div className="flex items-start justify-between">
@@ -177,6 +173,7 @@ export function TutorHomeScreen({
       <footer className="shrink-0 z-20 px-4 sm:px-5 pt-2 pb-4 aurora-sticky-header border-t border-white/70">
         <ChatInputBar
           credits={credits}
+          targetLanguage={targetLanguage}
           onSend={onSendMessage}
           onUpgradeClick={onUpgradeClick}
         />

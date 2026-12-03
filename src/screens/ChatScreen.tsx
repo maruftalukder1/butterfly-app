@@ -20,13 +20,16 @@ import {
 } from "../components/ButterflyLogo";
 import { ChatInputBar } from "../components/ChatInputBar";
 import { isDemoMode } from "../services/modelApi";
-import { ChatMessage } from "../types/app";
+import { ChatMessage, TargetLanguage } from "../types/app";
 
 interface ChatScreenProps {
   messages: ChatMessage[];
   isSending: boolean;
   retryingId: string | null;
   credits: number;
+  targetLanguage: TargetLanguage;
+  userName: string;
+  userAvatarUrl?: string;
   onBack: () => void;
   onSendMessage: (message: string) => void;
   onToggleLike: (id: string) => void;
@@ -42,6 +45,9 @@ export function ChatScreen({
   isSending,
   retryingId,
   credits,
+  targetLanguage,
+  userName,
+  userAvatarUrl,
   onBack,
   onSendMessage,
   onToggleLike,
@@ -361,7 +367,12 @@ export function ChatScreen({
                 <div className="max-w-[78%] rounded-[22px] rounded-tr-[6px] bg-gradient-to-br from-[#957BFF] via-[#7C5CFF] to-[#6847EE] text-white px-4 py-3 text-[14px] leading-[1.54] shadow-[0_10px_24px_-8px_rgba(124,92,255,0.45)]">
                   {msg.text}
                 </div>
-                <Avatar sizeClass="w-8 h-8" className="mb-0.5" />
+                <Avatar
+                  src={userAvatarUrl}
+                  name={userName}
+                  sizeClass="w-8 h-8"
+                  className="mb-0.5"
+                />
               </motion.div>
             );
           })}
@@ -391,6 +402,7 @@ export function ChatScreen({
       <footer className="shrink-0 z-20 px-4 sm:px-5 pt-2 pb-4 aurora-sticky-header border-t border-white/70">
         <ChatInputBar
           credits={credits}
+          targetLanguage={targetLanguage}
           onSend={onSendMessage}
           onUpgradeClick={onUpgradeClick}
           disabled={isBusy}

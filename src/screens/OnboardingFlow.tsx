@@ -93,13 +93,17 @@ export function OnboardingFlow({
   // Auth form state (UI only)
   const [authMode, setAuthMode] = useState<"signup" | "login">("signup");
   const [authName, setAuthName] = useState(
-    initialPreferences.isGuest ? "" : initialPreferences.name
+    editOnlyMode && !initialPreferences.isGuest ? initialPreferences.name : ""
   );
-  const [authEmail, setAuthEmail] = useState(initialPreferences.email || "");
+  const [authEmail, setAuthEmail] = useState(
+    editOnlyMode ? initialPreferences.email || "" : ""
+  );
   const [authPassword, setAuthPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [isGuest, setIsGuest] = useState(initialPreferences.isGuest);
+  const [isGuest, setIsGuest] = useState(
+    editOnlyMode ? initialPreferences.isGuest : true
+  );
 
   // Preferences state
   const [interests, setInterests] = useState<SkillInterest[]>(
@@ -110,7 +114,9 @@ export function OnboardingFlow({
   const [targetLanguage, setTargetLanguage] = useState<TargetLanguage>(
     initialPreferences.targetLanguage
   );
-  const [nameInput, setNameInput] = useState(initialPreferences.name);
+  const [nameInput, setNameInput] = useState(
+    editOnlyMode ? initialPreferences.name : ""
+  );
   const [dailyGoalMinutes, setDailyGoalMinutes] = useState<DailyGoalMinutes>(
     initialPreferences.dailyGoalMinutes
   );
@@ -155,16 +161,18 @@ export function OnboardingFlow({
   };
 
   const handleGuestContinue = () => {
-    const guest = continueAsGuestDemo();
+    continueAsGuestDemo();
     setIsGuest(true);
-    if (!nameInput.trim()) {
-      setNameInput(guest.name);
+    const typedAuthName = authName.trim();
+    if (typedAuthName) {
+      setNameInput(typedAuthName);
     }
     setStep(5);
   };
 
   const handleFinish = () => {
-    const cleanName = nameInput.trim() || "Kane Williamson";
+    const cleanName =
+      nameInput.trim() || authName.trim() || "Kane Williamson";
     onComplete({
       ...initialPreferences,
       name: cleanName,
@@ -651,7 +659,7 @@ export function OnboardingFlow({
                     type="text"
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
-                    placeholder="Kane Williamson"
+                    placeholder="e.g. Kane Williamson"
                     className="w-full min-h-[46px] rounded-2xl bg-[#F7F6FC] px-4 text-[14px] font-medium text-[#18182B] placeholder:text-[#9897B2] ring-1 ring-[#EAE6FA] focus:outline-none focus:ring-2 focus:ring-[#7C5CFF]"
                   />
                 </div>

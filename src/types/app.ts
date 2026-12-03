@@ -5,7 +5,8 @@ export type ScreenId =
   | "chat"
   | "profile"
   | "premium"
-  | "editPreferences";
+  | "editPreferences"
+  | "practice";
 
 export type SkillInterest =
   | "Speaking"
@@ -30,6 +31,7 @@ export type DailyGoalMinutes = 5 | 10 | 15 | 20;
 export interface UserPreferences {
   name: string;
   email: string;
+  avatarUrl?: string;
   isGuest: boolean;
   interests: SkillInterest[];
   targetLanguage: TargetLanguage;
@@ -45,7 +47,31 @@ export interface ProgressStats {
   wordsLearned: number;
   xp: number;
   completedSessions: number;
+  skillProgress: Record<SkillInterest, number>;
+  courseProgress: Record<string, number>;
 }
+
+export const ZERO_STATS: ProgressStats = {
+  dailyMinutesDone: 0,
+  streakDays: 0,
+  wordsLearned: 0,
+  xp: 0,
+  completedSessions: 0,
+  skillProgress: {
+    Speaking: 0,
+    Listening: 0,
+    Reading: 0,
+    Writing: 0,
+    Vocabulary: 0,
+    Grammar: 0,
+  },
+  courseProgress: {
+    "french-beginners": 0,
+    "daily-fluency": 0,
+    "business-english": 0,
+    pronunciation: 0,
+  },
+};
 
 export interface ChatMessage {
   id: string;
@@ -70,6 +96,7 @@ export const FRENCH_THUMBNAIL_URL =
 export const DEFAULT_PREFERENCES: UserPreferences = {
   name: "Kane Williamson",
   email: "",
+  avatarUrl: "",
   isGuest: true,
   interests: ["Speaking", "Vocabulary"],
   targetLanguage: "French",
@@ -83,26 +110,6 @@ export const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: "m-1",
     sender: "ai",
-    text: "Hello Kane! Let's practice daily conversation today. How was your morning?",
-  },
-  {
-    id: "m-2",
-    sender: "user",
-    text: "It was good! I went for a walk and had coffee.",
-  },
-  {
-    id: "m-3",
-    sender: "ai",
-    text: "Great! A small correction: say 'I went for a walk and had coffee' — well done, that sentence is already correct. Try: 'After my walk, I felt fresh and ready to learn.'",
-  },
-  {
-    id: "m-4",
-    sender: "user",
-    text: "After my walk, I felt fresh and ready to learn.",
-  },
-  {
-    id: "m-5",
-    sender: "ai",
-    text: "Perfect! Your sentence is clear and natural. Keep it up — small progress every day leads to big results.",
+    text: "Welcome to Butterfly! I'm your AI language tutor. What would you like to practise today?",
   },
 ];
